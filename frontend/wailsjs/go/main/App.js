@@ -14,6 +14,10 @@ export function GetAppState() {
   return window['go']['main']['App']['GetAppState']();
 }
 
+export function LogoutNow() {
+  return window['go']['main']['App']['LogoutNow']();
+}
+
 export function RecheckConnectivity() {
   return window['go']['main']['App']['RecheckConnectivity']();
 }

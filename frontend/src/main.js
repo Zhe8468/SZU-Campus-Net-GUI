@@ -1,7 +1,7 @@
 import "./style.css";
 import "./app.css";
 
-import { ClearConfig, ConnectNow, GetAppState, RecheckConnectivity, SaveConfig, UpdateAutoStart } from "../wailsjs/go/main/App";
+import { ClearConfig, ConnectNow, GetAppState, LogoutNow, SaveConfig, UpdateAutoStart } from "../wailsjs/go/main/App";
 import { BrowserOpenURL, EventsOn } from "../wailsjs/runtime/runtime";
 
 const appRoot = document.querySelector("#app");
@@ -22,7 +22,7 @@ const ui = {
     autoStartEnabled: false,
     autoStartInstalled: false,
     status: "missing_config",
-    statusMessage: "请先输入校园网账号密码。",
+    statusMessage: "请输入校园网账号密码。",
     portalMessage: "",
     configPath: "",
     lastCheckedAt: "",
@@ -126,7 +126,7 @@ function renderConfigForm() {
       <div class="panel-header form-header">
         <p class="eyebrow">Campus Portal</p>
         <h2>${title}</h2>
-        <p class="panel-copy">保存后的账号密码会加密存储，并在应用启动后自动尝试校园网认证。</p>
+        <p class="panel-copy">保存前会先做一次重新认证校验，只有新账号密码能正常联网时才会覆盖本地配置。</p>
       </div>
 
       <div class="form-intro">
@@ -134,7 +134,7 @@ function renderConfigForm() {
           <span class="status-dot status-dot-static"></span>
           <strong>配置向导</strong>
         </div>
-        <p>填写校园网账号和密码后，应用会立即尝试联网，并保留当前配置用于下次启动。</p>
+        <p>填写校园网账号和密码后，应用会先注销当前会话，再用新账号密码重新认证；校验通过后才会保存。</p>
       </div>
 
       <form id="config-form" class="form-grid">
@@ -164,8 +164,8 @@ function renderDashboard() {
     <section class="hero panel">
       <div class="hero-copy">
         <p class="eyebrow">CampusNetGUI</p>
-        <h1>SZU宿舍校园网自动登录</h1>
-        <p class="subtitle">本地保存用户账号密码，开机自动联网，解决每次开机都要手动到网站输入账号密码联网的烦恼</p>
+        <h1>SZU 宿舍校园网自动登录</h1>
+        <p class="subtitle">本地保存账号密码，启动后自动尝试联网，省去每次开机手动打开网页登录的步骤。</p>
       </div>
 
       <div class="hero-status status-${tone}">
@@ -223,7 +223,7 @@ function renderDashboard() {
 
         <div class="action-group">
           <button id="connect-now" class="primary wide" ${ui.pending ? "disabled" : ""}>立即联网</button>
-          <button id="recheck-connectivity" class="secondary wide" ${ui.pending ? "disabled" : ""}>重新检测联网状态</button>
+          <button id="logout-now" class="ghost wide" ${ui.pending ? "disabled" : ""}>注销登录</button>
           <button id="open-dorm-login" class="ghost wide" ${ui.pending ? "disabled" : ""}>打开宿舍校园网登录页</button>
           <button id="edit-config" class="ghost wide" ${ui.pending ? "disabled" : ""}>修改账号密码</button>
           <button id="clear-config" class="ghost wide danger" ${ui.pending ? "disabled" : ""}>清除配置</button>
@@ -296,10 +296,10 @@ function bindEvents() {
     });
   }
 
-  const recheckConnectivity = document.querySelector("#recheck-connectivity");
-  if (recheckConnectivity) {
-    recheckConnectivity.addEventListener("click", async () => {
-      await runAction(() => RecheckConnectivity());
+  const logoutNow = document.querySelector("#logout-now");
+  if (logoutNow) {
+    logoutNow.addEventListener("click", async () => {
+      await runAction(() => LogoutNow());
     });
   }
 
@@ -375,7 +375,6 @@ function bindEvents() {
 async function handleSave(event) {
   event.preventDefault();
 
-  const hadConfigBefore = ui.state.hasConfig;
   const account = document.querySelector("#account-input")?.value?.trim() ?? "";
   const password = document.querySelector("#password-input")?.value?.trim() ?? "";
   ui.form.account = account;
@@ -393,21 +392,10 @@ async function handleSave(event) {
   render();
 
   try {
-    await SaveConfig(account, password);
-    const nextState = await ConnectNow();
+    const nextState = await SaveConfig(account, password);
     ui.state = nextState;
-
-    if (nextState.status === "online") {
-      ui.editing = false;
-      ui.error = "";
-    } else {
-      ui.editing = true;
-      ui.error = nextState.statusMessage || "校园网登录失败，请检查账号和密码。";
-      if (!hadConfigBefore) {
-        ui.state = await ClearConfig();
-        ui.form.account = account;
-      }
-    }
+    ui.editing = false;
+    ui.error = "";
   } catch (error) {
     ui.editing = true;
     ui.error = error?.message ?? String(error);

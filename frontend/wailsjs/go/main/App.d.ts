@@ -8,6 +8,8 @@ export function ConnectNow():Promise<main.AppState>;
 
 export function GetAppState():Promise<main.AppState>;
 
+export function LogoutNow():Promise<main.AppState>;
+
 export function RecheckConnectivity():Promise<main.AppState>;
 
 export function SaveConfig(arg1:string,arg2:string):Promise<main.AppState>;
