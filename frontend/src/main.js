@@ -164,8 +164,8 @@ function renderDashboard() {
     <section class="hero panel">
       <div class="hero-copy">
         <p class="eyebrow">CampusNetGUI</p>
-        <h1>校园网自动登录</h1>
-        <p class="subtitle">保留账号配置，在应用启动后自动尝试认证，并持续反馈当前校园网连接状态。</p>
+        <h1>SZU宿舍校园网自动登录</h1>
+        <p class="subtitle">本地保存用户账号密码，开机自动联网，解决每次开机都要手动到网站输入账号密码联网的烦恼</p>
       </div>
 
       <div class="hero-status status-${tone}">
