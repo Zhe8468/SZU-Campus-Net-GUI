@@ -1,8 +1,8 @@
 import "./style.css";
 import "./app.css";
 
-import { ClearConfig, ConnectNow, GetAppState, SaveConfig, UpdateAutoStart } from "../wailsjs/go/main/App";
-import { EventsOn } from "../wailsjs/runtime/runtime";
+import { ClearConfig, ConnectNow, GetAppState, RecheckConnectivity, SaveConfig, UpdateAutoStart } from "../wailsjs/go/main/App";
+import { BrowserOpenURL, EventsOn } from "../wailsjs/runtime/runtime";
 
 const appRoot = document.querySelector("#app");
 
@@ -55,6 +55,7 @@ function statusTone(status) {
     case "config_error":
       return "offline";
     case "connecting":
+    case "checking":
       return "pending";
     default:
       return "neutral";
@@ -73,6 +74,8 @@ function statusLabel(status) {
       return "配置异常";
     case "connecting":
       return "正在联网";
+    case "checking":
+      return "正在检测";
     case "saved":
       return "已保存";
     default:
@@ -120,11 +123,20 @@ function renderConfigForm() {
   const buttonText = ui.pending ? "处理中..." : "保存账号密码";
   return `
     <section class="panel form-panel">
-      <div class="panel-header">
+      <div class="panel-header form-header">
         <p class="eyebrow">Campus Portal</p>
         <h2>${title}</h2>
-        <p class="panel-copy">首次成功后会保存加密配置，并在下次启动时自动尝试联网。</p>
+        <p class="panel-copy">保存后的账号密码会加密存储，并在应用启动后自动尝试校园网认证。</p>
       </div>
+
+      <div class="form-intro">
+        <div class="form-intro-badge">
+          <span class="status-dot status-dot-static"></span>
+          <strong>配置向导</strong>
+        </div>
+        <p>填写校园网账号和密码后，应用会立即尝试联网，并保留当前配置用于下次启动。</p>
+      </div>
+
       <form id="config-form" class="form-grid">
         <label class="field">
           <span>校园网账号</span>
@@ -146,18 +158,21 @@ function renderConfigForm() {
 
 function renderDashboard() {
   const tone = statusTone(ui.state.status);
+  const statusMessage = ui.state.statusMessage || "等待下一次检测。";
+  const portalMessage = ui.state.portalMessage || "暂无门户返回信息";
   return `
     <section class="hero panel">
       <div class="hero-copy">
         <p class="eyebrow">CampusNetGUI</p>
         <h1>校园网自动登录</h1>
-        <p class="subtitle">开机后自动尝试认证，实时显示当前联网状态。</p>
+        <p class="subtitle">保留账号配置，在应用启动后自动尝试认证，并持续反馈当前校园网连接状态。</p>
       </div>
+
       <div class="hero-status status-${tone}">
         <span class="status-dot"></span>
         <div>
           <strong>${statusLabel(ui.state.status)}</strong>
-          <p>${escapeHtml(ui.state.statusMessage || "等待下一次检测。")}</p>
+          <p>${escapeHtml(statusMessage)}</p>
         </div>
       </div>
     </section>
@@ -165,20 +180,21 @@ function renderDashboard() {
     <section class="dashboard-grid">
       <article class="panel metrics-panel">
         <div class="panel-header">
-          <p class="eyebrow">Runtime</p>
+          <p class="eyebrow">Overview</p>
           <h2>当前状态</h2>
         </div>
+
         <div class="metric-list">
           <div class="metric-card">
-            <span>账号</span>
-            <strong>${escapeHtml(ui.state.account)}</strong>
+            <span>校园网账号</span>
+            <strong>${escapeHtml(ui.state.account || "未配置")}</strong>
           </div>
           <div class="metric-card">
             <span>最近 IP</span>
             <strong>${escapeHtml(ui.state.lastIP || "未检测")}</strong>
           </div>
           <div class="metric-card">
-            <span>最近检测</span>
+            <span>最近检查</span>
             <strong>${escapeHtml(formatTime(ui.state.lastCheckedAt))}</strong>
           </div>
           <div class="metric-card">
@@ -186,10 +202,15 @@ function renderDashboard() {
             <strong>${ui.state.autoStartInstalled ? "已安装" : "未安装"}</strong>
           </div>
         </div>
+
         <div class="message-stack">
           <div class="message-card">
             <span>状态消息</span>
-            <p>${escapeHtml(ui.state.statusMessage || "暂无消息")}</p>
+            <p>${escapeHtml(statusMessage)}</p>
+          </div>
+          <div class="message-card">
+            <span>门户响应</span>
+            <p>${escapeHtml(portalMessage)}</p>
           </div>
         </div>
       </article>
@@ -199,18 +220,26 @@ function renderDashboard() {
           <p class="eyebrow">Actions</p>
           <h2>快速操作</h2>
         </div>
+
         <div class="action-group">
           <button id="connect-now" class="primary wide" ${ui.pending ? "disabled" : ""}>立即联网</button>
+          <button id="recheck-connectivity" class="secondary wide" ${ui.pending ? "disabled" : ""}>重新检测联网状态</button>
+          <button id="open-dorm-login" class="ghost wide" ${ui.pending ? "disabled" : ""}>打开宿舍校园网登录页</button>
           <button id="edit-config" class="ghost wide" ${ui.pending ? "disabled" : ""}>修改账号密码</button>
           <button id="clear-config" class="ghost wide danger" ${ui.pending ? "disabled" : ""}>清除配置</button>
         </div>
-        <label class="toggle-row">
-          <div>
+
+        <label class="toggle-row" for="autostart-toggle">
+          <div class="toggle-copy">
             <span>开机自动运行</span>
-            <p>系统登录后自动启动本软件并尝试联网。</p>
+            <p>系统登录后自动启动本软件，并按当前已保存配置尝试联网。</p>
           </div>
-          <input id="autostart-toggle" type="checkbox" ${ui.state.autoStartEnabled ? "checked" : ""} ${ui.pending ? "disabled" : ""}>
+          <span class="toggle-control">
+            <input id="autostart-toggle" type="checkbox" ${ui.state.autoStartEnabled ? "checked" : ""} ${ui.pending ? "disabled" : ""}>
+            <span class="toggle-slider" aria-hidden="true"></span>
+          </span>
         </label>
+
         <div class="path-box">
           <span>配置文件路径</span>
           <code>${escapeHtml(ui.state.configPath || "未创建")}</code>
@@ -267,6 +296,13 @@ function bindEvents() {
     });
   }
 
+  const recheckConnectivity = document.querySelector("#recheck-connectivity");
+  if (recheckConnectivity) {
+    recheckConnectivity.addEventListener("click", async () => {
+      await runAction(() => RecheckConnectivity());
+    });
+  }
+
   const editConfig = document.querySelector("#edit-config");
   if (editConfig) {
     editConfig.addEventListener("click", () => {
@@ -275,6 +311,13 @@ function bindEvents() {
       ui.form.account = ui.state.account;
       ui.form.password = "";
       render();
+    });
+  }
+
+  const openDormLogin = document.querySelector("#open-dorm-login");
+  if (openDormLogin) {
+    openDormLogin.addEventListener("click", () => {
+      BrowserOpenURL("http://172.30.255.42/");
     });
   }
 
