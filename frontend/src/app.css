@@ -212,6 +212,11 @@
     margin-top: 18px;
 }
 
+.version-card p {
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
 .toggle-row {
     display: flex;
     align-items: center;

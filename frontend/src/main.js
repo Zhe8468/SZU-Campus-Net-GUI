@@ -5,6 +5,7 @@ import { ClearConfig, ConnectNow, GetAppState, LogoutNow, SaveConfig, UpdateAuto
 import { BrowserOpenURL, EventsOn } from "../wailsjs/runtime/runtime";
 
 const appRoot = document.querySelector("#app");
+const appVersion = "v1.0.2";
 
 const ui = {
   editing: false,
@@ -200,6 +201,10 @@ function renderDashboard() {
           <div class="metric-card">
             <span>开机自启</span>
             <strong>${ui.state.autoStartInstalled ? "已安装" : "未安装"}</strong>
+          </div>
+          <div class="message-card version-card">
+            <span>软件版本</span>
+            <p>${escapeHtml(appVersion)}</p>
           </div>
         </div>
 
