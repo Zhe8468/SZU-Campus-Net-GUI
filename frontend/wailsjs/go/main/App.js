@@ -18,10 +18,6 @@ export function LogoutNow() {
   return window['go']['main']['App']['LogoutNow']();
 }
 
-export function RecheckConnectivity() {
-  return window['go']['main']['App']['RecheckConnectivity']();
-}
-
 export function SaveConfig(arg1, arg2) {
   return window['go']['main']['App']['SaveConfig'](arg1, arg2);
 }

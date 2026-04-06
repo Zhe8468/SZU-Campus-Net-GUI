@@ -11,6 +11,7 @@ export namespace main {
 	    portalMessage: string;
 	    configPath: string;
 	    lastCheckedAt: string;
+	    networkCooldownUntil: string;
 	    isBusy: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -29,6 +30,7 @@ export namespace main {
 	        this.portalMessage = source["portalMessage"];
 	        this.configPath = source["configPath"];
 	        this.lastCheckedAt = source["lastCheckedAt"];
+	        this.networkCooldownUntil = source["networkCooldownUntil"];
 	        this.isBusy = source["isBusy"];
 	    }
 	}

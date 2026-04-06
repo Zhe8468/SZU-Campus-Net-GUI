@@ -5,7 +5,7 @@ import { ClearConfig, ConnectNow, GetAppState, LogoutNow, SaveConfig, UpdateAuto
 import { BrowserOpenURL, EventsOn } from "../wailsjs/runtime/runtime";
 
 const appRoot = document.querySelector("#app");
-const appVersion = "v1.0.2";
+const appVersion = "v1.0.3";
 
 const ui = {
   editing: false,
@@ -27,9 +27,13 @@ const ui = {
     portalMessage: "",
     configPath: "",
     lastCheckedAt: "",
+    networkCooldownUntil: "",
     isBusy: false,
   },
 };
+
+let cooldownTickerStarted = false;
+let lastRenderedCooldownSeconds = 0;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -45,6 +49,72 @@ function formatTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+function getCooldownRemainingMs() {
+  if (!ui.state.networkCooldownUntil) return 0;
+  const until = new Date(ui.state.networkCooldownUntil);
+  if (Number.isNaN(until.getTime())) return 0;
+  return Math.max(0, until.getTime() - Date.now());
+}
+
+function getCooldownRemainingSeconds() {
+  const remainingMs = getCooldownRemainingMs();
+  return remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0;
+}
+
+function getCooldownErrorMessage() {
+  const seconds = getCooldownRemainingSeconds();
+  return seconds > 0 ? `频繁操作可能会触发校园网503错误,请等待${seconds}秒后操作` : "";
+}
+
+function isProcessing() {
+  return ui.pending || ui.state.isBusy;
+}
+
+function isNetworkCooldownActive() {
+  return getCooldownRemainingSeconds() > 0;
+}
+
+function isNetworkActionDisabled() {
+  return isProcessing() || isNetworkCooldownActive();
+}
+
+function renderCooldownHint() {
+  const seconds = getCooldownRemainingSeconds();
+  if (!seconds || isProcessing()) return "";
+  return `<p class="cooldown-hint">频繁操作可能会触发校园网503错误,请等待${seconds}秒</p>`;
+}
+
+function renderActionLockHint() {
+	if (isProcessing()) {
+    return `<p class="action-lock-hint action-lock-hint-busy">正在处理网络请求，请稍候…</p>`;
+  }
+
+  const seconds = getCooldownRemainingSeconds();
+  if (!seconds) return "";
+
+  return `<p class="action-lock-hint action-lock-hint-cooldown">频繁操作可能会触发校园网503错误,请等待${seconds}秒后操作</p>`;
+}
+
+function renderFormActionHint() {
+  if (isProcessing()) {
+    return `<p class="action-lock-hint action-lock-hint-busy">${escapeHtml(ui.state.statusMessage || "正在处理网络请求，请稍候…")}</p>`;
+  }
+
+  const seconds = getCooldownRemainingSeconds();
+  if (!seconds) return "";
+
+  return `<p class="action-lock-hint action-lock-hint-cooldown">频繁操作可能会触发校园网503错误,请等待${seconds}秒后操作</p>`;
+}
+
+function networkButtonLabel(idleLabel, busyLabel) {
+  if (isProcessing()) return busyLabel;
+  const seconds = getCooldownRemainingSeconds();
+  if (seconds > 0) {
+    return `${idleLabel}（${seconds}s）`;
+  }
+  return idleLabel;
 }
 
 function statusTone(status) {
@@ -70,15 +140,13 @@ function statusLabel(status) {
     case "offline":
       return "未联网";
     case "login_failed":
-      return "登录失败";
+      return "请求失败";
     case "config_error":
       return "配置异常";
     case "connecting":
       return "正在联网";
     case "checking":
-      return "正在检测";
-    case "saved":
-      return "已保存";
+      return "正在处理";
     default:
       return "等待配置";
   }
@@ -119,9 +187,12 @@ function renderModal() {
 }
 
 function renderConfigForm() {
+  const networkDisabled = isNetworkActionDisabled();
+  const editDisabled = isProcessing();
   const title = ui.state.hasConfig ? "修改账号密码" : "首次配置";
   const accountValue = escapeHtml(ui.form.account || ui.state.account);
-  const buttonText = ui.pending ? "处理中..." : "保存账号密码";
+  const buttonText = networkButtonLabel("保存账号密码", "处理中...");
+
   return `
     <section class="panel form-panel">
       <div class="panel-header form-header">
@@ -136,6 +207,7 @@ function renderConfigForm() {
           <strong>配置向导</strong>
         </div>
         <p>填写校园网账号和密码后，应用会先注销当前会话，再用新账号密码重新认证；校验通过后才会保存。</p>
+        ${renderCooldownHint()}
       </div>
 
       <form id="config-form" class="form-grid">
@@ -147,9 +219,10 @@ function renderConfigForm() {
           <span>校园网密码</span>
           <input id="password-input" name="password" type="password" autocomplete="current-password" placeholder="请输入校园网密码">
         </label>
+        ${renderFormActionHint()}
         <div class="form-actions">
-          <button type="submit" class="primary" ${ui.pending ? "disabled" : ""}>${buttonText}</button>
-          ${ui.state.hasConfig ? `<button type="button" id="cancel-edit" class="secondary" ${ui.pending ? "disabled" : ""}>取消</button>` : ""}
+          <button type="submit" class="primary" ${networkDisabled ? "disabled" : ""}>${buttonText}</button>
+          ${ui.state.hasConfig ? `<button type="button" id="cancel-edit" class="secondary" ${editDisabled ? "disabled" : ""}>取消</button>` : ""}
         </div>
         ${ui.error ? `<p class="inline-error">${escapeHtml(ui.error)}</p>` : ""}
       </form>
@@ -161,6 +234,9 @@ function renderDashboard() {
   const tone = statusTone(ui.state.status);
   const statusMessage = ui.state.statusMessage || "等待下一次检测。";
   const portalMessage = ui.state.portalMessage || "暂无门户返回信息";
+  const networkDisabled = isNetworkActionDisabled();
+  const localDisabled = isProcessing();
+
   return `
     <section class="hero panel">
       <div class="hero-copy">
@@ -226,12 +302,14 @@ function renderDashboard() {
           <h2>快速操作</h2>
         </div>
 
+        ${renderActionLockHint()}
+
         <div class="action-group">
-          <button id="connect-now" class="primary wide" ${ui.pending ? "disabled" : ""}>立即联网</button>
-          <button id="logout-now" class="ghost wide" ${ui.pending ? "disabled" : ""}>注销登录</button>
-          <button id="open-dorm-login" class="ghost wide" ${ui.pending ? "disabled" : ""}>打开宿舍校园网登录页</button>
-          <button id="edit-config" class="ghost wide" ${ui.pending ? "disabled" : ""}>修改账号密码</button>
-          <button id="clear-config" class="ghost wide danger" ${ui.pending ? "disabled" : ""}>清除配置</button>
+          <button id="connect-now" class="primary wide" ${networkDisabled ? "disabled" : ""}>${escapeHtml(networkButtonLabel("立即联网", "正在联网..."))}</button>
+          <button id="logout-now" class="ghost wide" ${networkDisabled ? "disabled" : ""}>${escapeHtml(networkButtonLabel("注销登录", "正在注销..."))}</button>
+          <button id="open-dorm-login" class="ghost wide" ${localDisabled ? "disabled" : ""}>打开宿舍校园网登录页</button>
+          <button id="edit-config" class="ghost wide" ${localDisabled ? "disabled" : ""}>修改账号密码</button>
+          <button id="clear-config" class="ghost wide danger" ${localDisabled ? "disabled" : ""}>清除配置</button>
         </div>
 
         <label class="toggle-row" for="autostart-toggle">
@@ -240,7 +318,7 @@ function renderDashboard() {
             <p>系统登录后自动启动本软件，并按当前已保存配置尝试联网。</p>
           </div>
           <span class="toggle-control">
-            <input id="autostart-toggle" type="checkbox" ${ui.state.autoStartEnabled ? "checked" : ""} ${ui.pending ? "disabled" : ""}>
+            <input id="autostart-toggle" type="checkbox" ${ui.state.autoStartEnabled ? "checked" : ""} ${localDisabled ? "disabled" : ""}>
             <span class="toggle-slider" aria-hidden="true"></span>
           </span>
         </label>
@@ -277,6 +355,7 @@ function bindEvents() {
   const cancelEdit = document.querySelector("#cancel-edit");
   if (cancelEdit) {
     cancelEdit.addEventListener("click", () => {
+      if (isProcessing()) return;
       ui.editing = false;
       ui.error = "";
       ui.form.password = "";
@@ -297,20 +376,21 @@ function bindEvents() {
         });
         return;
       }
-      await runAction(() => ConnectNow());
+      await runAction(() => ConnectNow(), { network: true });
     });
   }
 
   const logoutNow = document.querySelector("#logout-now");
   if (logoutNow) {
     logoutNow.addEventListener("click", async () => {
-      await runAction(() => LogoutNow());
+      await runAction(() => LogoutNow(), { network: true });
     });
   }
 
   const editConfig = document.querySelector("#edit-config");
   if (editConfig) {
     editConfig.addEventListener("click", () => {
+      if (isProcessing()) return;
       ui.editing = true;
       ui.error = "";
       ui.form.account = ui.state.account;
@@ -322,6 +402,7 @@ function bindEvents() {
   const openDormLogin = document.querySelector("#open-dorm-login");
   if (openDormLogin) {
     openDormLogin.addEventListener("click", () => {
+      if (isProcessing()) return;
       BrowserOpenURL("http://172.30.255.42/");
     });
   }
@@ -329,6 +410,7 @@ function bindEvents() {
   const clearConfig = document.querySelector("#clear-config");
   if (clearConfig) {
     clearConfig.addEventListener("click", () => {
+      if (isProcessing()) return;
       showModal({
         eyebrow: "清除配置",
         title: "确定要清除已保存配置吗？",
@@ -346,6 +428,7 @@ function bindEvents() {
   const autoStartToggle = document.querySelector("#autostart-toggle");
   if (autoStartToggle) {
     autoStartToggle.addEventListener("change", async (event) => {
+      if (isProcessing()) return;
       const nextValue = event.target.checked;
       await runAction(() => UpdateAutoStart(nextValue));
     });
@@ -391,7 +474,12 @@ async function handleSave(event) {
     return;
   }
 
-  if (ui.pending) return;
+  if (isNetworkActionDisabled()) {
+    ui.error = getCooldownErrorMessage() || "当前正在处理请求。";
+    render();
+    return;
+  }
+
   ui.pending = true;
   ui.error = "";
   render();
@@ -411,6 +499,11 @@ async function handleSave(event) {
 }
 
 async function runAction(action, options = {}) {
+  if (options.network && isNetworkActionDisabled()) {
+    ui.error = getCooldownErrorMessage() || "当前正在处理请求。";
+    render();
+    return;
+  }
   if (ui.pending) return;
 
   ui.pending = true;
@@ -433,14 +526,33 @@ async function runAction(action, options = {}) {
   }
 }
 
+function startCooldownTicker() {
+  if (cooldownTickerStarted) return;
+  cooldownTickerStarted = true;
+
+  setInterval(() => {
+    if (ui.pending || !ui.state.networkCooldownUntil) return;
+
+    const seconds = getCooldownRemainingSeconds();
+    if (seconds !== lastRenderedCooldownSeconds) {
+      lastRenderedCooldownSeconds = seconds;
+      render();
+    }
+  }, 1000);
+}
+
 async function bootstrap() {
   EventsOn("state-changed", (nextState) => {
     ui.state = nextState;
+    lastRenderedCooldownSeconds = getCooldownRemainingSeconds();
     render();
   });
 
+  startCooldownTicker();
+
   try {
     ui.state = await GetAppState();
+    lastRenderedCooldownSeconds = getCooldownRemainingSeconds();
   } catch (error) {
     ui.error = error?.message ?? String(error);
   }
