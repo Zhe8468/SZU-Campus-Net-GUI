@@ -1,7 +1,33 @@
-build/bin
-node_modules
-frontend/dist
+build/bin/
+frontend/node_modules/
+frontend/dist/
 .gocache/
+
+# Local app config and secrets
+config.json
+CampusNetGUI/config.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Build outputs and temporary files
+CampusNetGUI.exe
+*.exe
+*.msi
+*.zip
+*.7z
 *.log
 *.tmp
 *.bak
+*.test
+coverage.out
